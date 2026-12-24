@@ -36,6 +36,14 @@ flowchart LR
 
 ## Installation
 
+Install directly from GitHub:
+
+```bash
+pip install "git+https://github.com/icosia-ai/icosia-livekit-agent.git"
+```
+
+Or clone and install in editable mode for development:
+
 ```bash
 git clone https://github.com/icosia-ai/icosia-livekit-agent.git
 cd icosia-livekit-agent
@@ -106,6 +114,10 @@ pytest -v
 ```
 
 All tests run locally against a deterministic in-process mock ICOSIA HTTP + `icosia.v1` WebSocket server (no external credentials required).
+
+## Related
+
+- **[icosia-mcp](https://github.com/icosia-ai/icosia-mcp)** — Official Model Context Protocol (MCP) server and TypeScript SDK for Claude Desktop, Cursor, Windsurf, and Node 20+ agents.
 
 ---
 
