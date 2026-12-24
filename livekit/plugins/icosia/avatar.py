@@ -288,7 +288,7 @@ class AvatarSession:
         self._close_handler: Any = None
         self._keepalive_task: asyncio.Task[None] | None = None
         self._close_task: asyncio.Task[None] | None = None
-        self._starting_task: asyncio.Task[Any] | None = None
+        self._provisioning_task: asyncio.Task[SessionReadyInfo] | None = None
         self._close_lock = asyncio.Lock()
         self._close_requested = False
         self._closed = False
@@ -383,20 +383,19 @@ class AvatarSession:
             livekit_api_secret=lk_secret,
         )
         self._session_ref = agent_session
-        self._starting_task = asyncio.current_task()
         if hasattr(agent_session, "on"):
 
             def _on_close(_ev: Any) -> None:
                 self._close_requested = True
-                if self._starting_task is not None and not self._starting_task.done():
-                    self._starting_task.cancel()
+                if self._provisioning_task is not None and not self._provisioning_task.done():
+                    self._provisioning_task.cancel()
                 elif not self._closed and self._close_task is None:
                     self._close_task = asyncio.create_task(self.aclose())
 
             self._close_handler = _on_close
             agent_session.on("close", _on_close)
 
-        try:
+        async def _provision() -> SessionReadyInfo:
             avatar_id = self._avatar_id
             if not avatar_id:
                 avatars = await self._client.list_avatars()
@@ -433,7 +432,7 @@ class AvatarSession:
 
             controller = IcosiaRealtimeController(self._client, session.id)
             self._controller = controller
-            ready = await controller.start_avatar(
+            return await controller.start_avatar(
                 avatar_id=avatar_id,
                 profile=self._profile,
                 idle_mode=self._idle_mode,
@@ -451,11 +450,27 @@ class AvatarSession:
                 ],
             )
 
-            if self._close_requested or self._closed:
-                raise IcosiaError("AvatarSession closed while starting")
+        prov_task = asyncio.create_task(_provision())
+        self._provisioning_task = prov_task
+        if self._close_requested or self._closed:
+            prov_task.cancel()
 
+        try:
+            try:
+                await asyncio.wait({prov_task})
+            except asyncio.CancelledError:
+                if not prov_task.done():
+                    prov_task.cancel()
+                    await asyncio.gather(prov_task, return_exceptions=True)
+                raise
+
+            if prov_task.cancelled() or self._close_requested or self._closed:
+                raise IcosiaError("AvatarSession closed while starting")
+            ready = prov_task.result()
+
+            assert self._controller is not None
             self._ready_info = ready
-            self._audio_output = IcosiaAudioOutput(controller)
+            self._audio_output = IcosiaAudioOutput(self._controller)
             self._attach_audio_output(agent_session, self._audio_output)
 
             if self._keepalive_interval_s > 0:
@@ -468,7 +483,7 @@ class AvatarSession:
                 await asyncio.shield(cleanup_task)
             raise
         finally:
-            self._starting_task = None
+            self._provisioning_task = None
 
     async def _keepalive_loop(self) -> None:
         while self._session_id is not None:
@@ -578,6 +593,8 @@ class AvatarSession:
     async def aclose(self) -> None:
         """Close the control WebSocket, restore audio output, and end the ICOSIA session."""
         self._close_requested = True
+        if self._provisioning_task is not None and not self._provisioning_task.done():
+            self._provisioning_task.cancel()
         async with self._close_lock:
             if (
                 self._closed
