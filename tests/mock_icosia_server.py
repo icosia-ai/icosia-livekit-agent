@@ -21,7 +21,10 @@ class MockIcosiaServer:
     expected_api_key: str = "ik_test_livekit_mock"
     fail_next_create_429: bool = False
     queue_first_poll: bool = False
+    stay_queued: bool = False
     fail_first_command_busy: bool = False
+    fail_session_start: bool = False
+    hold_speech_done: bool = False
 
     requests: list[RecordedRequest] = field(default_factory=list)
     ws_json_events: list[dict[str, Any]] = field(default_factory=list)
@@ -130,7 +133,7 @@ class MockIcosiaServer:
             )
         self._seq += 1
         sid = f"sess_{self._seq}"
-        state = "queued" if self.queue_first_poll else "ready"
+        state = "queued" if (self.queue_first_poll or self.stay_queued) else "ready"
         self.active_sessions[sid] = {"id": sid, "state": state, "quality": "720p"}
         return web.json_response(
             {"id": sid, "state": state, "quality": "720p", "stream_token": f"tok_{sid}"},
@@ -148,7 +151,7 @@ class MockIcosiaServer:
                 {"error": {"code": "not_found", "message": "Session not found"}},
                 status=404,
             )
-        if sess["state"] == "queued":
+        if sess["state"] == "queued" and not self.stay_queued:
             self._poll_counts[sid] = self._poll_counts.get(sid, 0) + 1
             if self._poll_counts[sid] >= 2:
                 sess["state"] = "ready"
@@ -196,6 +199,16 @@ class MockIcosiaServer:
             cmd_id = str(ev.get("id", ""))
 
             if kind == "session.start":
+                if self.fail_session_start:
+                    await ws.send_json(
+                        {
+                            "event": "error",
+                            "id": cmd_id,
+                            "code": "init_failed",
+                            "message": "Simulated avatar startup failure",
+                        }
+                    )
+                    continue
                 refs = ev.get("references") or []
                 avatar_id = refs[0].get("asset") if refs else "av_livekit_01"
                 if sid in self.active_sessions:
@@ -222,7 +235,8 @@ class MockIcosiaServer:
                 cid = cmd_id or current_clip_id or ""
                 current_clip_id = None
                 await ws.send_json({"event": "command.on_air", "id": cid})
-                await ws.send_json({"event": "command.done", "id": cid})
+                if not self.hold_speech_done:
+                    await ws.send_json({"event": "command.done", "id": cid})
             elif kind == "intervene.interrupt":
                 current_clip_id = None
                 await ws.send_json({"event": "command.accepted", "id": cmd_id})

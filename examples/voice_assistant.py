@@ -60,8 +60,8 @@ async def entrypoint(ctx: JobContext) -> None:
     )
 
     try:
-        await avatar.start(session, room=ctx.room)
         await session.start(agent=LiveCommerceHost(avatar), room=ctx.room)
+        await avatar.start(session, room=ctx.room)
         await session.generate_reply(
             instructions="Greet the viewer warmly and invite them to ask about today's products."
         )

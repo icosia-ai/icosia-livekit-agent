@@ -3,10 +3,13 @@ from __future__ import annotations
 import asyncio
 from array import array
 from types import SimpleNamespace
+from typing import Any
+
+import pytest
 
 from livekit import api as lk_api
 from livekit import rtc
-from livekit.plugins.icosia import AvatarSession
+from livekit.plugins.icosia import AvatarSession, IcosiaCommandError, IcosiaError
 from tests.mock_icosia_server import MockIcosiaServer
 
 
@@ -121,3 +124,107 @@ async def test_avatar_session_full_livekit_lifecycle() -> None:
 
     # Verify aclose() sent DELETE /v1/sessions/sess_1
     assert any(r.method == "DELETE" and r.path == "/v1/sessions/sess_1" for r in server.requests)
+
+
+async def test_post_flush_barge_in_reports_interrupted_once() -> None:
+    server = MockIcosiaServer(hold_speech_done=True)
+    base_url = await server.start()
+    lk_key = "devkey_123456"
+    lk_secret = "secret_abcdefghijklmnopqrstuvwxyz_0123456789"
+    fake_agent_session = SimpleNamespace(output=SimpleNamespace(audio=None))
+    fake_room = SimpleNamespace(name="room-live-commerce-42")
+
+    avatar = AvatarSession(
+        api_key=server.expected_api_key,
+        base_url=base_url,
+        keepalive_interval_s=0,
+    )
+    try:
+        await avatar.start(
+            fake_agent_session,
+            fake_room,
+            livekit_url="wss://example.livekit.cloud",
+            livekit_api_key=lk_key,
+            livekit_api_secret=lk_secret,
+        )
+        audio_out = avatar.audio_output
+        assert audio_out is not None
+        finished_events: list[Any] = []
+        audio_out.on("playback_finished", finished_events.append)
+
+        for _ in range(25):
+            await audio_out.capture_frame(_pcm_frame(sample_rate=24_000, num_channels=1, ms=20))
+        audio_out.flush()
+        await asyncio.sleep(0.05)
+
+        audio_out.clear_buffer()
+        ev = await asyncio.wait_for(audio_out.wait_for_playout(), timeout=5.0)
+        assert ev.interrupted is True
+        assert 0.0 <= ev.playback_position < 0.5
+        await asyncio.sleep(0.05)
+        assert len(finished_events) == 1
+    finally:
+        await avatar.aclose()
+        await server.stop()
+
+
+async def test_startup_failure_rolls_back_queued_and_ws_sessions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lk_key = "devkey_123456"
+    lk_secret = "secret_abcdefghijklmnopqrstuvwxyz_0123456789"
+    fake_room = SimpleNamespace(name="room-live-commerce-42")
+
+    server_queue = MockIcosiaServer(stay_queued=True)
+    base_url_queue = await server_queue.start()
+    avatar_queue = AvatarSession(
+        api_key=server_queue.expected_api_key,
+        base_url=base_url_queue,
+        keepalive_interval_s=0,
+    )
+    orig_wait = avatar_queue._client.wait_for_session_slot
+
+    async def _fast_timeout_wait(session_id: str) -> Any:
+        return await orig_wait(session_id, timeout_s=0.05, poll_interval_s=0.01)
+
+    monkeypatch.setattr(avatar_queue._client, "wait_for_session_slot", _fast_timeout_wait)
+    try:
+        with pytest.raises(IcosiaError, match="remained queued"):
+            await avatar_queue.start(
+                SimpleNamespace(output=SimpleNamespace(audio=None)),
+                fake_room,
+                livekit_url="wss://example.livekit.cloud",
+                livekit_api_key=lk_key,
+                livekit_api_secret=lk_secret,
+            )
+        assert server_queue.active_sessions == {}
+        assert any(
+            r.method == "DELETE" and r.path == "/v1/sessions/sess_1" for r in server_queue.requests
+        )
+    finally:
+        await avatar_queue.aclose()
+        await server_queue.stop()
+
+    server_ws = MockIcosiaServer(fail_session_start=True)
+    base_url_ws = await server_ws.start()
+    avatar_ws = AvatarSession(
+        api_key=server_ws.expected_api_key,
+        base_url=base_url_ws,
+        keepalive_interval_s=0,
+    )
+    try:
+        with pytest.raises(IcosiaCommandError):
+            await avatar_ws.start(
+                SimpleNamespace(output=SimpleNamespace(audio=None)),
+                fake_room,
+                livekit_url="wss://example.livekit.cloud",
+                livekit_api_key=lk_key,
+                livekit_api_secret=lk_secret,
+            )
+        assert server_ws.active_sessions == {}
+        assert any(
+            r.method == "DELETE" and r.path == "/v1/sessions/sess_1" for r in server_ws.requests
+        )
+    finally:
+        await avatar_ws.aclose()
+        await server_ws.stop()

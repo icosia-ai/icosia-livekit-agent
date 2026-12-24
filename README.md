@@ -93,8 +93,8 @@ async def entrypoint(ctx: JobContext) -> None:
     )
 
     try:
-        await avatar.start(session, room=ctx.room)
         await session.start(agent=Agent(instructions="You are a helpful AI host."), room=ctx.room)
+        await avatar.start(session, room=ctx.room)
     finally:
         await avatar.aclose()
 ```
