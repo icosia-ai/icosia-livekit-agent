@@ -48,6 +48,8 @@ async def test_avatar_session_full_livekit_lifecycle() -> None:
             livekit_api_secret=lk_secret,
         )
         assert ready.avatar == "av_livekit_01"
+        assert ready.resolution == (544, 960)
+        assert ready.output == (720, 1280)
         assert ready.fps == 25
         assert avatar.session_id == "sess_1"
         assert fake_agent_session.output.audio is avatar.audio_output
@@ -96,7 +98,7 @@ async def test_avatar_session_full_livekit_lifecycle() -> None:
         assert any(e.get("event") == "intervene.interrupt" for e in server.ws_json_events)
 
         # High-level avatar control helpers
-        await avatar.perform(presets=["wave", "warm_smile"])
+        await avatar.perform(presets=["wave", "nod"])
         await avatar.showcase_product("pr_serum_01", text="Hold serum bottle up", hold_windows=2)
         await avatar.set_state("listening")
         await avatar.set_pose(keyframe="kf_stand_01")

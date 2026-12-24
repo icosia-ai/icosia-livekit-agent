@@ -22,6 +22,7 @@ from .types import (
     CommandReceipt,
     ConversationalState,
     IdleMode,
+    Intensity,
     InterruptMode,
     SessionProfile,
     SessionQuality,
@@ -131,19 +132,20 @@ class IcosiaAudioOutput(voice_io.AudioOutput):
 
     def clear_buffer(self) -> None:
         was_capturing = self._capturing
-        clip_id = self._clip_id
         bytes_sent = self._clip_bytes_sent
 
         if was_capturing:
             super().flush()
             self._capturing = False
 
+        if self._clip_done_future is not None and not self._clip_done_future.done():
+            self._clip_done_future.cancel()
         self._clip_id = None
         self._clip_done_future = None
         self._clip_bytes_sent = 0
         self._resampler.reset()
 
-        self._spawn(self._send_interrupt(clip_id))
+        self._spawn(self._send_interrupt())
 
         if was_capturing:
             self.on_playback_finished(
@@ -151,10 +153,8 @@ class IcosiaAudioOutput(voice_io.AudioOutput):
                 interrupted=True,
             )
 
-    async def _send_interrupt(self, clip_id: str | None) -> None:
+    async def _send_interrupt(self) -> None:
         try:
-            if clip_id is not None:
-                await self._controller.close_audio_clip(clip_id)
             await self._controller.send_command(
                 {
                     "event": "intervene.interrupt",
@@ -381,7 +381,7 @@ class AvatarSession:
         self,
         state: ConversationalState,
         *,
-        intensity: str | None = None,
+        intensity: Intensity | None = None,
         camera: CameraMode | None = None,
     ) -> CommandReceipt:
         """Update the avatar's conversational listening/reaction state."""

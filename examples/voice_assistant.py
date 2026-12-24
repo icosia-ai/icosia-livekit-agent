@@ -32,7 +32,7 @@ class LiveCommerceHost(Agent):
     @function_tool()
     async def wave_hello(self) -> str:
         """Wave warmly to viewers."""
-        await self._avatar.perform(presets=["wave", "warm_smile"])
+        await self._avatar.perform(presets=["wave", "nod"])
         return "Waved to viewers."
 
     @function_tool()

@@ -18,6 +18,22 @@ ConversationalState = Literal[
 ]
 InterruptMode = Literal["hard", "soft"]
 CameraMode = Literal["locked", "free"]
+Intensity = Literal["normal", "subtle"]
+
+
+def _parse_dimensions(value: Any, default: tuple[int, int] = (720, 1280)) -> tuple[int, int]:
+    if isinstance(value, str) and "x" in value.lower():
+        parts = value.lower().split("x", 1)
+        try:
+            return (int(parts[0].strip()), int(parts[1].strip()))
+        except ValueError:
+            return default
+    if isinstance(value, (list, tuple)) and len(value) >= 2:
+        try:
+            return (int(value[0]), int(value[1]))
+        except (TypeError, ValueError):
+            return default
+    return default
 
 
 @dataclass(slots=True)
@@ -52,12 +68,12 @@ class SessionReadyInfo:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SessionReadyInfo:
-        res = data.get("resolution") or [720, 1280]
-        out = data.get("output") or res
+        resolution = _parse_dimensions(data.get("resolution"), default=(720, 1280))
+        output = _parse_dimensions(data.get("output"), default=resolution)
         return cls(
             avatar=str(data.get("avatar", "")),
-            resolution=(int(res[0]), int(res[1])),
-            output=(int(out[0]), int(out[1])),
+            resolution=resolution,
+            output=output,
             fps=int(data.get("fps", 25)),
             cut_insert=bool(data.get("cut_insert", True)),
             raw=data,

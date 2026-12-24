@@ -205,8 +205,8 @@ class MockIcosiaServer:
                     {
                         "event": "session.ready",
                         "avatar": avatar_id,
-                        "resolution": [720, 1280],
-                        "output": [720, 1280],
+                        "resolution": "544x960",
+                        "output": "720x1280",
                         "fps": 25,
                         "cut_insert": True,
                     }
@@ -223,6 +223,10 @@ class MockIcosiaServer:
                 current_clip_id = None
                 await ws.send_json({"event": "command.on_air", "id": cid})
                 await ws.send_json({"event": "command.done", "id": cid})
+            elif kind == "intervene.interrupt":
+                current_clip_id = None
+                await ws.send_json({"event": "command.accepted", "id": cmd_id})
+                await ws.send_json({"event": "command.done", "id": cmd_id})
             else:
                 if self.fail_first_command_busy:
                     self.fail_first_command_busy = False

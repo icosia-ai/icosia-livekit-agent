@@ -29,7 +29,7 @@ flowchart LR
 - **Drop-in `AvatarSession`**: Connects your LiveKit Agents 1.x voice pipeline (OpenAI, Deepgram, Cartesia, ElevenLabs, Gemini, etc.) directly to an ICOSIA ICO-1 avatar.
 - **Automatic Audio Resampling**: Converts any TTS sample rate & channel layout (16 kHz / 24 kHz / 48 kHz, mono or stereo) into ICOSIA's exact **24 kHz, 16-bit signed little-endian mono PCM** format.
 - **Instant Barge-In**: Maps LiveKit's `clear_buffer()` directly to `intervene.interrupt` (`mode: "hard"`) so the avatar stops speaking cleanly when the user interrupts.
-- **Live Commerce & Gesture Control**: Trigger gesture presets (`wave`, `warm_smile`), 1:1 product showcases (`pr_...`), pose keyframes (`kf_...`), and conversational states (`listening`, `thinking`, `excited`) straight from `@function_tool` calls.
+- **Live Commerce & Gesture Control**: Trigger gesture presets (`wave`, `nod`), 1:1 product showcases (`pr_...`), pose keyframes (`kf_...`), and conversational states (`listening`, `thinking`, `excited`) straight from `@function_tool` calls.
 - **Automatic Keepalive & Teardown**: Sends periodic session keepalives and cleanly closes the WebSocket + calls `DELETE /v1/sessions/{id}` on `aclose()`.
 
 ---
