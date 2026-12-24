@@ -72,6 +72,7 @@ class IcosiaAudioOutput(voice_io.AudioOutput):
 
         self._active_clip: _ActiveClip | None = None
         self._closed = False
+        self._closed_segment_active = False
         self._bg_tasks: set[asyncio.Task[Any]] = set()
 
     def _spawn(self, coro: Any) -> asyncio.Task[Any]:
@@ -101,8 +102,14 @@ class IcosiaAudioOutput(voice_io.AudioOutput):
             interrupted=interrupted,
         )
 
+    def _finish_closed_segments(self) -> None:
+        while self._pending_playback_count > 0:
+            self.on_playback_finished(playback_position=0.0, interrupted=True)
+
     async def capture_frame(self, frame: rtc.AudioFrame) -> None:
         if self._closed:
+            await super().capture_frame(frame)
+            self._closed_segment_active = True
             return
         if (
             self._active_clip is not None
@@ -134,6 +141,11 @@ class IcosiaAudioOutput(voice_io.AudioOutput):
             clip.bytes_sent += len(chunk)
 
     def flush(self) -> None:
+        if self._closed_segment_active or (self._closed and self._pending_playback_count > 0):
+            super().flush()
+            self._closed_segment_active = False
+            asyncio.get_running_loop().call_soon(self._finish_closed_segments)
+            return
         clip = self._active_clip
         if clip is None or clip.flushed:
             return
@@ -173,6 +185,14 @@ class IcosiaAudioOutput(voice_io.AudioOutput):
         )
 
     def clear_buffer(self) -> None:
+        if self._closed_segment_active or (
+            self._active_clip is None and self._pending_playback_count > 0
+        ):
+            super().flush()
+            self._closed_segment_active = False
+            self._finish_closed_segments()
+            return
+
         clip = self._active_clip
         if clip is not None and not clip.flushed:
             super().flush()
@@ -265,7 +285,13 @@ class AvatarSession:
         self._audio_output: IcosiaAudioOutput | None = None
         self._previous_audio_output: voice_io.AudioOutput | None = None
         self._session_ref: Any = None
+        self._close_handler: Any = None
         self._keepalive_task: asyncio.Task[None] | None = None
+        self._close_task: asyncio.Task[None] | None = None
+        self._starting_task: asyncio.Task[Any] | None = None
+        self._close_lock = asyncio.Lock()
+        self._close_requested = False
+        self._closed = False
         self._reap_tasks: set[asyncio.Task[None]] = set()
         self._ready_info: SessionReadyInfo | None = None
 
@@ -339,6 +365,9 @@ class AvatarSession:
         livekit_api_secret: str | None = None,
     ) -> SessionReadyInfo:
         """Start the ICOSIA avatar, join the LiveKit room via native BYO output, and bind audio."""
+        if self._close_requested or self._closed:
+            raise IcosiaError("AvatarSession is already closed")
+
         lk_url = (livekit_url or os.getenv("LIVEKIT_URL") or "").strip()
         lk_key = (livekit_api_key or os.getenv("LIVEKIT_API_KEY") or "").strip()
         lk_secret = (livekit_api_secret or os.getenv("LIVEKIT_API_SECRET") or "").strip()
@@ -354,6 +383,18 @@ class AvatarSession:
             livekit_api_secret=lk_secret,
         )
         self._session_ref = agent_session
+        self._starting_task = asyncio.current_task()
+        if hasattr(agent_session, "on"):
+
+            def _on_close(_ev: Any) -> None:
+                self._close_requested = True
+                if self._starting_task is not None and not self._starting_task.done():
+                    self._starting_task.cancel()
+                elif not self._closed and self._close_task is None:
+                    self._close_task = asyncio.create_task(self.aclose())
+
+            self._close_handler = _on_close
+            agent_session.on("close", _on_close)
 
         try:
             avatar_id = self._avatar_id
@@ -410,6 +451,9 @@ class AvatarSession:
                 ],
             )
 
+            if self._close_requested or self._closed:
+                raise IcosiaError("AvatarSession closed while starting")
+
             self._ready_info = ready
             self._audio_output = IcosiaAudioOutput(controller)
             self._attach_audio_output(agent_session, self._audio_output)
@@ -423,6 +467,8 @@ class AvatarSession:
             with contextlib.suppress(BaseException):
                 await asyncio.shield(cleanup_task)
             raise
+        finally:
+            self._starting_task = None
 
     async def _keepalive_loop(self) -> None:
         while self._session_id is not None:
@@ -531,32 +577,50 @@ class AvatarSession:
 
     async def aclose(self) -> None:
         """Close the control WebSocket, restore audio output, and end the ICOSIA session."""
-        if self._keepalive_task is not None:
-            self._keepalive_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._keepalive_task
-            self._keepalive_task = None
+        self._close_requested = True
+        async with self._close_lock:
+            if (
+                self._closed
+                and self._session_id is None
+                and self._controller is None
+                and self._audio_output is None
+                and not self._reap_tasks
+            ):
+                return
+            self._closed = True
 
-        self._restore_audio_output()
-        self._session_ref = None
+            if self._close_handler is not None and self._session_ref is not None:
+                if hasattr(self._session_ref, "off"):
+                    with contextlib.suppress(Exception):
+                        self._session_ref.off("close", self._close_handler)
+                self._close_handler = None
 
-        if self._audio_output is not None:
-            await self._audio_output.aclose()
-            self._audio_output = None
+            if self._keepalive_task is not None:
+                self._keepalive_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await self._keepalive_task
+                self._keepalive_task = None
 
-        if self._controller is not None:
-            await self._controller.aclose()
-            self._controller = None
+            self._restore_audio_output()
+            self._session_ref = None
 
-        if self._session_id is not None:
-            sid = self._session_id
-            self._session_id = None
-            with contextlib.suppress(Exception):
-                await self._client.end_session(sid)
+            if self._audio_output is not None:
+                await self._audio_output.aclose()
+                self._audio_output = None
 
-        if self._reap_tasks:
-            with contextlib.suppress(Exception):
-                await asyncio.gather(*list(self._reap_tasks), return_exceptions=True)
-            self._reap_tasks.clear()
+            if self._controller is not None:
+                await self._controller.aclose()
+                self._controller = None
 
-        await self._client.aclose()
+            if self._session_id is not None:
+                sid = self._session_id
+                self._session_id = None
+                with contextlib.suppress(Exception):
+                    await self._client.end_session(sid)
+
+            if self._reap_tasks:
+                with contextlib.suppress(Exception):
+                    await asyncio.gather(*list(self._reap_tasks), return_exceptions=True)
+                self._reap_tasks.clear()
+
+            await self._client.aclose()

@@ -228,3 +228,39 @@ async def test_startup_failure_rolls_back_queued_and_ws_sessions(
     finally:
         await avatar_ws.aclose()
         await server_ws.stop()
+
+
+async def test_closed_audio_output_settles_subsequent_capture_and_flush() -> None:
+    server = MockIcosiaServer()
+    base_url = await server.start()
+    lk_key = "devkey_123456"
+    lk_secret = "secret_abcdefghijklmnopqrstuvwxyz_0123456789"
+    fake_agent_session = SimpleNamespace(output=SimpleNamespace(audio=None))
+    fake_room = SimpleNamespace(name="room-live-commerce-42")
+
+    avatar = AvatarSession(
+        api_key=server.expected_api_key,
+        base_url=base_url,
+        keepalive_interval_s=0,
+    )
+    try:
+        await avatar.start(
+            fake_agent_session,
+            fake_room,
+            livekit_url="wss://example.livekit.cloud",
+            livekit_api_key=lk_key,
+            livekit_api_secret=lk_secret,
+        )
+        retained = avatar.audio_output
+        assert retained is not None
+        await avatar.aclose()
+        assert fake_agent_session.output.audio is None
+
+        await retained.capture_frame(_pcm_frame())
+        retained.flush()
+        ev = await asyncio.wait_for(retained.wait_for_playout(), timeout=2.0)
+        assert ev.interrupted is True
+        assert ev.playback_position == 0.0
+    finally:
+        await avatar.aclose()
+        await server.stop()
