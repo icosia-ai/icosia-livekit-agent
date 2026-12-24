@@ -1,0 +1,77 @@
+[build-system]
+requires = ["hatchling>=1.24.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "livekit-plugins-icosia"
+version = "0.1.0"
+description = "Official LiveKit Agents plugin for ICOSIA (ICO-1) real-time interactive AI avatars"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "ICOSIA", email = "dev@icosia.ai" }]
+keywords = [
+  "livekit",
+  "livekit-agents",
+  "icosia",
+  "ico-1",
+  "ai-avatar",
+  "digital-human",
+  "webrtc",
+  "voice-ai",
+  "realtime-video",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Multimedia :: Video",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "aiohttp>=3.10.0",
+  "livekit>=1.0.0",
+  "livekit-agents>=1.0.0",
+  "livekit-api>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy>=1.11.0",
+  "pytest>=8.3.0",
+  "pytest-asyncio>=0.24.0",
+  "ruff>=0.7.0",
+]
+
+[project.urls]
+Homepage = "https://icosia.ai"
+Documentation = "https://developers.icosia.ai"
+Repository = "https://github.com/icosia-ai/icosia-livekit-agent"
+Issues = "https://github.com/icosia-ai/icosia-livekit-agent/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["livekit"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+warn_unused_ignores = true
+ignore_missing_imports = true
+namespace_packages = true
+explicit_package_bases = true
