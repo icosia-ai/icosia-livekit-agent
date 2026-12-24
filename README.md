@@ -17,11 +17,11 @@ Official [LiveKit Agents 1.x](https://docs.livekit.io/agents/) plugin for **[ICO
 
 ```mermaid
 flowchart LR
-  User["Viewer / User (LiveKit Room)"] <-->|WebRTC Audio/Video| LK["Your LiveKit Room"]
-  LK -->|User Audio| Agent["LiveKit AgentSession (VAD + STT + LLM + TTS)"]
-  Agent -->|TTS AudioFrames| Plugin["livekit-plugins-icosia (24kHz PCM16 + Barge-in)"]
-  Plugin -->|icosia.v1 WebSocket| ICO["ICOSIA ICO-1 Real-Time Renderer"]
-  ICO -->|Native BYO LiveKit Publisher (Video + Audio + ico.subtitle)| LK
+  User["Viewer / User (LiveKit Room)"] <-->|"WebRTC Audio/Video"| LK["Your LiveKit Room"]
+  LK -->|"User Audio"| Agent["LiveKit AgentSession (VAD + STT + LLM + TTS)"]
+  Agent -->|"TTS AudioFrames"| Plugin["livekit-plugins-icosia (24kHz PCM16 + Barge-in)"]
+  Plugin -->|"icosia.v1 WebSocket"| ICO["ICOSIA ICO-1 Real-Time Renderer"]
+  ICO -->|"Native BYO LiveKit Publisher: Video, Audio, ico.subtitle"| LK
 ```
 
 ### Key Capabilities
