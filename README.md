@@ -1,6 +1,7 @@
 # ICOSIA Plugin for LiveKit Agents (`livekit-plugins-icosia`)
 
 [![CI](https://github.com/icosia-ai/icosia-livekit-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/icosia-ai/icosia-livekit-agent/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/icosia-livekit-agent.svg)](https://pypi.org/project/icosia-livekit-agent/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Official [LiveKit Agents 1.x](https://docs.livekit.io/agents/) plugin for **[ICOSIA (ICO-1)](https://icosia.ai)** — real-time interactive AI avatars with full-body motion, 1:1 product demonstrations, and native WebRTC publishing.
@@ -36,7 +37,13 @@ flowchart LR
 
 ## Installation
 
-Install directly from GitHub:
+Install from PyPI:
+
+```bash
+pip install icosia-livekit-agent
+```
+
+Or install directly from GitHub:
 
 ```bash
 pip install "git+https://github.com/icosia-ai/icosia-livekit-agent.git"

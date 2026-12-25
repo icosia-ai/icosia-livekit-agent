@@ -3,7 +3,7 @@ requires = ["hatchling>=1.24.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "livekit-plugins-icosia"
+name = "icosia-livekit-agent"
 version = "0.1.0"
 description = "Official LiveKit Agents plugin for ICOSIA (ICO-1) real-time interactive AI avatars"
 readme = "README.md"
